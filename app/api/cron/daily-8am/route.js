@@ -24,14 +24,12 @@
  *   (Outcome B) -- for every day of week, including Mon/Tue. This replaces
  *   Check A entirely. See Step 5.5 inside Check B below.
  *
- *   KNOWN FOLLOW-UP NOT YET FIXED: daily_10am_fillin_expansion still
- *   expects sessions.session_date = tomorrow relative to when the
- *   first_call sub_requests row was sent. That still holds for Mon/Tue
- *   (reminder fires 1 day prior). It no longer holds for Wed-Sat (reminder
- *   now fires 2 days prior from this new broadcast point), so the 10am
- *   expansion cron will not find and expand Wed-Sat first_call requests
- *   sent here. Needs a follow-up fix before the waitlist-first check
- *   (Phase 4) can be considered fully reliable for Wed-Sat sessions.
+ *   RESOLVED (Aug 25, 2026): daily_10am_fillin_expansion used to expect
+ *   sessions.session_date = tomorrow relative to the first_call broadcast,
+ *   which only held for Mon/Tue. That filter was removed from the 10am cron
+ *   (see its header), so it now finds and expands first_call requests for
+ *   any session day. With reminders two days prior for every day (Nov 17,
+ *   2026 revision below), no session day is special in this respect.
  *
  * CHECK B -- Reminder sends. Restructured from a single pass into two
  *   passes (see below) to fix a multi-location roster-in-reminder
@@ -91,6 +89,23 @@
  *   - First Call players: sendSubRequestBroadcast (Check B Pass 2, Step
  *     5.5, real player-facing confirm/decline email -- only if session
  *     closed short and the First Call pool is non-empty)
+ *
+ * REVISION (Nov 17, 2026 -- signup send moved to Wednesday 6:00pm; Mon/Tue
+ * special case retired):
+ *   Monday and Tuesday sessions used to be reminded ONE day prior (Sunday and
+ *   Monday 8:00am) while Wed-Sat were reminded two days prior, because the
+ *   Friday signup send left only a compressed window for Mon/Tue. With the
+ *   signup send on Wednesday evening, every session day now has the same
+ *   window, so the reminder fires TWO days prior for every day: Monday
+ *   sessions on Saturday 8:00am, Tuesday on Sunday 8:00am, Wednesday on
+ *   Monday, and so on. Implemented as the single REMINDER_DAYS_PRIOR
+ *   constant below instead of the old `dayOfWeek <= 2 ? 1 : 2` branch. The
+ *   reminder closes the session (Procedure 1 and the first_call broadcast
+ *   run in the same pass), so Mon/Tue signup now closes Saturday/Sunday
+ *   morning rather than Sunday/Monday morning. Nothing else in this file
+ *   depends on the day of week. Pending organizer confirmation, as noted in
+ *   Automation Logic Section 14 for the old Mon/Tue timing — now simply the
+ *   same rule as every other day.
  *
  * REVISION (Oct 30, 2026 -- split-location day sweep):
  *   SYMPTOM: confirmed reminders and the Step 5.5 First Call broadcast named
@@ -154,6 +169,11 @@ import { buildTargetingPool } from '@/lib/targeting'
 import { getAdminEmail, getIncludeRosterInReminder } from '@/lib/admin-settings'
 import { computeBroadcastDeadlineLabel } from '@/lib/sub-requests'
 import { getVenueForEmail } from '@/lib/day-capacity'
+
+// Days before the session that its reminder fires (and the session closes to
+// new signups). Two for every session day Mon-Sat — see the Nov 17, 2026
+// revision in the file header. Keep in step with Automation Logic Section 2.
+const REMINDER_DAYS_PRIOR = 2
 
 export async function GET(request) {
   // Record entry time so execution duration is calculable from logs.
@@ -290,10 +310,9 @@ export async function GET(request) {
         const dayOfWeek = sessionDate.getUTCDay()
         // 0=Sun, 1=Mon, 2=Tue, 3=Wed, 4=Thu, 5=Fri, 6=Sat
 
-        // Days prior to session that the reminder fires:
-        // Monday (1) and Tuesday (2): 1 day prior.
-        // Wednesday (3) through Saturday (6): 2 days prior.
-        const daysPrior = dayOfWeek <= 2 ? 1 : 2
+        // Days prior to session that the reminder fires: the same for every
+        // session day (Nov 17, 2026 — previously Mon/Tue were 1 day prior).
+        const daysPrior = REMINDER_DAYS_PRIOR
 
         const reminderDate = new Date(sessionDate)
         reminderDate.setUTCDate(sessionDate.getUTCDate() - daysPrior)
@@ -530,13 +549,10 @@ export async function GET(request) {
         // Step 5.5 -- Fire the initial sub-request broadcast if this
         // session closed short.
         //
-        // Fires for every day of week (Mon-Sat), per explicit decision --
-        // Mon/Tue sessions closing short go straight to broadcast just
-        // like Wed-Sat, rather than being excluded the way pre-close
-        // fill-in logic used to exclude them (Automation Logic Section
-        // 6.2's Mon/Tue exclusion applied to the old PRE-close targeted
-        // send; this is a post-close initial broadcast and applies
-        // uniformly).
+        // Fires for every day of week (Mon-Sat), the same for all of them
+        // (Automation Logic Section 6.2's old Mon/Tue exclusion applied to
+        // the retired PRE-close targeted send and is itself retired — see
+        // the Nov 17, 2026 revision in the file header).
         //
         // subsNeeded formula matches lib/sub-requests.js exactly, for
         // consistency with the cancellation-driven broadcast path.

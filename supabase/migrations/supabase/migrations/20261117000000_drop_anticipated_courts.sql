@@ -1,0 +1,23 @@
+-- 20261117000000_drop_anticipated_courts.sql
+--
+-- Drops sessions.anticipated_courts.
+--
+-- WHY (Nov 17, 2026): the weekly signup send moved from Friday 9:30am to
+-- Wednesday 6:00pm, which gives Monday and Tuesday sessions the same signup
+-- window and reminder timing (two days prior) as every other day. The column
+-- existed only so the organizer could set an early waitlist trigger for
+-- Mon/Tue sessions under the old compressed Friday-to-Sunday timeline. It was
+-- never exposed in any UI, and capacity is now courts_available * 4 for every
+-- session day (see lib/session-capacity.js).
+--
+-- SAFETY: a repo-wide grep (app, lib, supabase) found no code that selects,
+-- inserts, or updates this column; the only references left are comments and
+-- the migration that created it (003_modify_sessions.sql). Run this AFTER
+-- deploying the code revision that stops reading it. Dropping a column does
+-- not affect queries that use select('*'); it only breaks queries that name
+-- the column explicitly, and none remain.
+--
+-- Run in order after the existing migration set. Production receives this as
+-- part of the V2 cutover migration run (003 adds the column, this drops it).
+
+ALTER TABLE sessions DROP COLUMN IF EXISTS anticipated_courts;

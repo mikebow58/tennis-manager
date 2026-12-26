@@ -14,6 +14,18 @@
  * lib/test-guide.js; only daily-8am has one in phase 1, so other crons show
  * their outcome and timing with an "n/a" verdict.
  *
+ * REVISION (Dec 26, 2026 -- plain-English runs):
+ *   Each run used to be a collapsed row that needed expanding, and then
+ *   showed raw JSON. Each run is now a card with a one-line headline, then
+ *   "What it set out to do", "What it actually did" and the checks, visible
+ *   without expanding for the three most recent runs (older runs collapse).
+ *   The raw JSON is kept in a nested "Raw response" disclosure. The wording
+ *   comes from the guide's pure describe() function (lib/test-guide.js),
+ *   computed at render time from the stored expected/outcome/checks, so
+ *   runs logged before this change also benefit. Crons without a guide yet
+ *   fall back to their one-line description plus the HTTP status and timing.
+ *   TGM_TEST_MODE is now compared case-insensitively ("True" works).
+ *
  * Auth: same pattern as the approve page -- createClient() from
  * supabase-server.js to require the organizer's session, then supabaseAdmin
  * for the queries.
@@ -65,7 +77,7 @@ export default async function TestLogPage() {
   const { data: { user } } = await supabase.auth.getUser()
   if (!user) redirect('/login')
 
-  const testMode = process.env.TGM_TEST_MODE === 'true'
+  const testMode = (process.env.TGM_TEST_MODE ?? '').trim().toLowerCase() === 'true'
   const now = new Date()
 
   // ── Recent runs ──────────────────────────────────────────────────────────
@@ -157,7 +169,7 @@ export default async function TestLogPage() {
           </section>
         ) : (
           <p className="text-xs text-gray-500">
-            The run-next guidance is hidden because TGM_TEST_MODE is not set to &quot;true&quot; in this environment.
+            The run-next guidance is hidden because TGM_TEST_MODE is not set to true in this environment.
           </p>
         )}
 
@@ -178,23 +190,53 @@ export default async function TestLogPage() {
             </p>
           )}
 
-          {(runs ?? []).map((run) => {
+          {(runs ?? []).map((run, index) => {
             const checks = Array.isArray(run.checks) ? run.checks : []
             const nextSteps = Array.isArray(run.next_steps) ? run.next_steps : []
-            const expectedSummary = Array.isArray(run.expected?.summary) ? run.expected.summary : []
+
+            // Plain-English report: from the guide if there is one, else a
+            // generic fallback built from what the wrapper recorded.
+            const guide = getGuide(run.cron_name)
+            let report = null
+            try {
+              report = guide?.describe
+                ? guide.describe({ expected: run.expected, outcome: run.outcome, checks })
+                : null
+            } catch {
+              report = null
+            }
+            if (!report) {
+              report = {
+                headline:
+                  run.verdict === 'error'
+                    ? 'The cron reported an error. See the raw response below.'
+                    : 'The cron ran. A detailed guide for this cron has not been written yet.',
+                attempted: [CRON_DESCRIPTIONS[run.cron_name] ?? 'No description for this cron yet.'],
+                did: [
+                  `Returned HTTP ${run.http_status ?? '?'} in ${run.elapsed_ms ?? '?'} ms. Its own result is in the raw response below.`,
+                ],
+              }
+            }
 
             return (
-              <details key={run.id} className="bg-white rounded-xl border border-gray-200">
-                <summary className="px-4 py-3 cursor-pointer flex flex-wrap items-center gap-x-3 gap-y-1">
-                  <Pill verdict={run.verdict} />
-                  <span className="font-medium text-sm text-gray-900">{run.cron_name}</span>
-                  <span className="text-xs text-gray-500">
-                    {formatMountain(new Date(run.started_at))}
-                    {' · '}
-                    {run.elapsed_ms != null ? `${run.elapsed_ms} ms` : ''}
-                    {' · '}
-                    {run.trigger ?? ''}
+              <details
+                key={run.id}
+                open={index < 3}
+                className="bg-white rounded-xl border border-gray-200"
+              >
+                <summary className="px-4 py-3 cursor-pointer space-y-1">
+                  <span className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                    <Pill verdict={run.verdict} />
+                    <span className="font-medium text-sm text-gray-900">{run.cron_name}</span>
+                    <span className="text-xs text-gray-500">
+                      {formatMountain(new Date(run.started_at))}
+                      {' · '}
+                      {run.elapsed_ms != null ? `${run.elapsed_ms} ms` : ''}
+                      {' · '}
+                      {run.trigger ?? ''}
+                    </span>
                   </span>
+                  <span className="block text-sm text-gray-700">{report.headline}</span>
                 </summary>
 
                 <div className="px-4 pb-4 space-y-4 text-sm border-t border-gray-100 pt-3">
@@ -207,26 +249,20 @@ export default async function TestLogPage() {
 
                   <div>
                     <p className="text-xs font-medium text-gray-500 uppercase tracking-wide mb-1">
-                      What it should do
+                      What it set out to do
                     </p>
-                    {expectedSummary.length > 0 ? (
-                      <ul className="list-disc ml-5 space-y-1 text-gray-700">
-                        {expectedSummary.map((line, i) => <li key={i}>{line}</li>)}
-                      </ul>
-                    ) : (
-                      <p className="text-gray-700">
-                        {CRON_DESCRIPTIONS[run.cron_name] ?? 'No description for this cron yet.'}
-                      </p>
-                    )}
+                    <ul className="list-disc ml-5 space-y-1 text-gray-700">
+                      {report.attempted.map((line, i) => <li key={i}>{line}</li>)}
+                    </ul>
                   </div>
 
                   <div>
                     <p className="text-xs font-medium text-gray-500 uppercase tracking-wide mb-1">
-                      What it did
+                      What it actually did
                     </p>
-                    <pre className="bg-gray-50 rounded-lg p-3 text-xs overflow-x-auto">
-                      {JSON.stringify(run.outcome, null, 2)}
-                    </pre>
+                    <ul className="list-disc ml-5 space-y-1 text-gray-700">
+                      {report.did.map((line, i) => <li key={i}>{line}</li>)}
+                    </ul>
                   </div>
 
                   {checks.length > 0 && (
@@ -266,6 +302,13 @@ export default async function TestLogPage() {
                       </ul>
                     </div>
                   )}
+
+                  <details>
+                    <summary className="text-xs text-gray-500 cursor-pointer">Raw response</summary>
+                    <pre className="bg-gray-50 rounded-lg p-3 text-xs overflow-x-auto mt-2">
+                      {JSON.stringify(run.outcome, null, 2)}
+                    </pre>
+                  </details>
                 </div>
               </details>
             )

@@ -14,6 +14,22 @@
  * If the all-available pool (match-type-compatible) is empty, expands
  * further to include players regardless of match type preference.
  *
+ * REVISION (Dec 26, 2026 -- cron test log):
+ *   CHANGE: the handler is now wrapped with withCronLog() (lib/cron-log.js),
+ *   which records every authorized run in public.cron_run_log for the
+ *   /admin/test-log page. The body of the handler is UNCHANGED. Only the
+ *   function name and the export changed: `export async function GET` became
+ *   `async function handleDaily10amExpansion` plus `export const GET =
+ *   withCronLog('daily-10am-fillin-expansion', handleDaily10amExpansion)`.
+ *   The wrapper never alters the response, never logs unauthorized calls,
+ *   and cannot make this cron fail if logging fails.
+ *   TESTING NOTE (found while writing the guide, NOT changed): this cron
+ *   never closes the first_call request it expands, so running it twice in
+ *   one day creates a second all_available request and sends a second
+ *   broadcast to the pool. Once a day in production that cannot happen; a
+ *   manual re-run during testing will duplicate. The guide in
+ *   lib/test-guide.js warns about it before you run.
+ *
  * REVISION (Oct 30, 2026 — split-location day sweep):
  *   1. VENUE WORDING. SYMPTOM: the expansion broadcast named the session's
  *      venue (falling back to the literal text "TBD") even on a split-
@@ -97,6 +113,7 @@
  *   See daily-8am/route.js header comment for the full Check A retirement
  *   explanation and the known-gap note that led to the first fix above.
  *   Oct 30, 2026 state handoff — split-location day governing rule
+ *   lib/cron-log.js, lib/test-guide.js — cron test log (Dec 26, 2026)
  */
 
 import { supabaseAdmin } from '@/lib/supabase-admin'
@@ -105,8 +122,9 @@ import { resolveSkill } from '@/lib/court-balancing'
 import { buildTargetingPool } from '@/lib/targeting'
 import { computeBroadcastDeadlineLabel } from '@/lib/sub-requests'
 import { getVenueForEmail } from '@/lib/day-capacity'
+import { withCronLog } from '@/lib/cron-log'
 
-export async function GET(request) {
+async function handleDaily10amExpansion(request) {
   const startTime = Date.now()
   console.log('[daily-10am-fillin-expansion] Cron fired at', new Date().toISOString())
 
@@ -381,3 +399,6 @@ export async function GET(request) {
     { status: 200, headers: { 'Content-Type': 'application/json' } }
   )
 }
+
+// Wrapped for the cron test log (Dec 26, 2026) -- see file header revision.
+export const GET = withCronLog('daily-10am-fillin-expansion', handleDaily10amExpansion)

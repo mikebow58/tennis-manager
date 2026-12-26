@@ -15,6 +15,21 @@
  *
  * No player notifications. Organizer-only email.
  *
+ * REVISION (Dec 26, 2026 -- cron test log):
+ *   CHANGE: the handler is now wrapped with withCronLog() (lib/cron-log.js),
+ *   which records every authorized run in public.cron_run_log for the
+ *   /admin/test-log page. The body of the handler is UNCHANGED. Only the
+ *   function name and the export changed: `export async function GET` became
+ *   `async function handleDaily5pmEscalation` plus `export const GET =
+ *   withCronLog('daily-5pm-escalation', handleDaily5pmEscalation)`.
+ *   The wrapper never alters the response, never logs unauthorized calls,
+ *   and cannot make this cron fail if logging fails.
+ *   NOTE: this cron returns its result under the key `outcome` (singular),
+ *   unlike daily-8am and daily-10am which use `outcomes`. The guide in
+ *   lib/test-guide.js reads the singular key.
+ *   TESTING NOTE: there is no de-duplication, so every manual run emails the
+ *   organizer again for each short session.
+ *
  * REVISION (Oct 30, 2026 — split-location day sweep):
  *   SYMPTOM: the escalation notice's session line named the session's venue
  *   (falling back to the literal text "TBD") even on a split-location day,
@@ -109,6 +124,7 @@
  *   Phase 3 Cross-Lifecycle — Group 3 (sub request outcomes → availability)
  *   lib/sub-requests.js — checkAllExpiredWaitlists (waitlist-expiry backstop)
  *   Oct 30, 2026 state handoff — split-location day governing rule
+ *   lib/cron-log.js, lib/test-guide.js — cron test log (Dec 26, 2026)
  */
 
 import { supabaseAdmin } from '@/lib/supabase-admin'
@@ -117,8 +133,9 @@ import { formatDeadlineTime } from '@/lib/utils'
 import { getAdminEmail } from '@/lib/admin-settings'
 import { checkAllExpiredWaitlists } from '@/lib/sub-requests'
 import { getVenueForEmail } from '@/lib/day-capacity'
+import { withCronLog } from '@/lib/cron-log'
 
-export async function GET(request) {
+async function handleDaily5pmEscalation(request) {
   const startTime = Date.now()
   console.log('[daily-5pm-escalation] Cron fired at', new Date().toISOString())
 
@@ -384,3 +401,6 @@ export async function GET(request) {
     { status: 200, headers: { 'Content-Type': 'application/json' } }
   )
 }
+
+// Wrapped for the cron test log (Dec 26, 2026) -- see file header revision.
+export const GET = withCronLog('daily-5pm-escalation', handleDaily5pmEscalation)

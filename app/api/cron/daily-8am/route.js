@@ -71,6 +71,9 @@
  *   can close before the Saturday session happens, rather than Sunday
  *   morning as Phase 2 Section 3.5 intends. Low impact today; needs a
  *   proper America/Denver conversion.
+ *   (Dec 26, 2026: the cron test log's daily-8am guide now checks week
+ *   closes against a CORRECT Mountain-time conversion and reports this bug
+ *   as a failed check whenever it occurs. See lib/test-guide.js.)
  *
  * Tables read:  weeks, sessions, availability, players, locations,
  *               admin_settings
@@ -89,6 +92,21 @@
  *   - First Call players: sendSubRequestBroadcast (Check B Pass 2, Step
  *     5.5, real player-facing confirm/decline email -- only if session
  *     closed short and the First Call pool is non-empty)
+ *
+ * REVISION (Dec 26, 2026 -- cron test log):
+ *   CHANGE: the handler is now wrapped with withCronLog() (lib/cron-log.js),
+ *   which records every authorized run in public.cron_run_log for the
+ *   /admin/test-log page: a read-only "expected" snapshot taken before the
+ *   run, the JSON this cron returns, independent verification checks run
+ *   afterwards, and next-step guidance.
+ *   The body of the handler is UNCHANGED. Only the function name and the
+ *   export changed: `export async function GET` became
+ *   `async function handleDaily8am` plus `export const GET =
+ *   withCronLog('daily-8am', handleDaily8am)`. The wrapper never alters the
+ *   response, never logs unauthorized calls (this handler's own CRON_SECRET
+ *   check still runs and still returns 401), and cannot make the cron fail
+ *   if logging fails. If cron_run_log does not exist yet, the wrapper logs a
+ *   console warning and the cron behaves exactly as before.
  *
  * REVISION (Nov 17, 2026 -- signup send moved to Wednesday 6:00pm; Mon/Tue
  * special case retired):
@@ -156,6 +174,7 @@
  *   Project Summary -- Section 21, "Roster in reminder email" (post-beta
  *     item #5)
  *   Oct 30, 2026 state handoff -- split-location day governing rule
+ *   lib/cron-log.js, lib/test-guide.js -- cron test log (Dec 26, 2026)
  */
 
 import { supabaseAdmin } from '@/lib/supabase-admin'
@@ -169,13 +188,14 @@ import { buildTargetingPool } from '@/lib/targeting'
 import { getAdminEmail, getIncludeRosterInReminder } from '@/lib/admin-settings'
 import { computeBroadcastDeadlineLabel } from '@/lib/sub-requests'
 import { getVenueForEmail } from '@/lib/day-capacity'
+import { withCronLog } from '@/lib/cron-log'
 
 // Days before the session that its reminder fires (and the session closes to
 // new signups). Two for every session day Mon-Sat — see the Nov 17, 2026
 // revision in the file header. Keep in step with Automation Logic Section 2.
 const REMINDER_DAYS_PRIOR = 2
 
-export async function GET(request) {
+async function handleDaily8am(request) {
   // Record entry time so execution duration is calculable from logs.
   const startTime = Date.now()
   console.log('[daily-8am] Cron fired at', new Date().toISOString())
@@ -955,3 +975,6 @@ export async function GET(request) {
     { status: 200, headers: { 'Content-Type': 'application/json' } }
   )
 }
+
+// Wrapped for the cron test log (Dec 26, 2026) -- see file header revision.
+export const GET = withCronLog('daily-8am', handleDaily8am)

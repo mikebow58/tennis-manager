@@ -1,5 +1,17 @@
 'use client'
 
+// SignOutButton.js -- admin navigation bar (despite the name) plus sign-out.
+//
+// REVISION (Dec 26, 2026 -- cron test log):
+//   Added a "Test log" link to /admin/test-log, the cron test log page. It
+//   sits after Settings. The page itself shows the guidance panels only when
+//   TGM_TEST_MODE is 'true' in the environment; the run history is always
+//   visible to a logged-in organizer. Remove the link here when testing is
+//   finished if you do not want it in the production nav.
+//   Nothing else in this file changed. /admin/test-log is an admin route, so
+//   it needs no entry in the public-route allowlist below or in
+//   lib/supabase-middleware.js.
+
 import { createBrowserClient } from '@supabase/ssr'
 import { useRouter, usePathname } from 'next/navigation'
 
@@ -45,6 +57,7 @@ export default function SignOutButton() {
         <a href="/players" className="text-sm text-gray-600 hover:text-gray-900">Players</a>
         <a href="/weeks" className="text-sm text-gray-600 hover:text-gray-900">Weeks</a>
         <a href="/admin/settings" className="text-sm text-gray-600 hover:text-gray-900">Settings</a>
+        <a href="/admin/test-log" className="text-sm text-gray-600 hover:text-gray-900">Test log</a>
       </div>
       <button
         onClick={handleSignOut}

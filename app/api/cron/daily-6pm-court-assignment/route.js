@@ -28,6 +28,28 @@
  * This cron deduplicates by session_date so it does not double-fire
  * for the same day when multiple sessions share it.
  *
+ * REVISION (Dec 26, 2026 -- cron test log):
+ *   CHANGE: the handler is now wrapped with withCronLog() (lib/cron-log.js),
+ *   which records every authorized run in public.cron_run_log for the
+ *   /admin/test-log page. The body of the handler is UNCHANGED. Only the
+ *   function name and the export changed: `export async function GET` became
+ *   `async function handleDaily6pmCourtAssignment` plus `export const GET =
+ *   withCronLog('daily-6pm-court-assignment', handleDaily6pmCourtAssignment)`.
+ *   The wrapper never alters the response, never logs unauthorized calls,
+ *   and cannot make this cron fail if logging fails.
+ *   TESTING NOTES (found while writing the guide, NOT changed):
+ *   1. The query below does not filter on court_assignment_notified_at, even
+ *      though the comment above it calls that the idempotency guard. A short
+ *      session that was already notified is picked up again, so a manual
+ *      re-run runs Procedure 2 again (rebalancing from scratch, which can
+ *      overwrite edits made on the review page before approval) and emails
+ *      the organizer again. Once a day in production this cannot happen.
+ *   2. The review email's fallback venue is session.locations.name ?? 'TBD'.
+ *      It is only reached when Procedure 2 fails on a day, and the email goes
+ *      to the organizer only, so it does not break the split-day rule for
+ *      players.
+ *   3. This cron returns its result under `outcome` (singular).
+ *
  * FULL/SHORT CHECK (fixed Aug 2026 — post-beta item #12, full/short logic
  * audit): this cron previously computed isFull locally as
  * confirmed_count % 4 === 0 (courts-complete), which deviated from Phase 1
@@ -74,6 +96,7 @@
  *   Phase 3 Cross-Lifecycle — Group 5 (6pm fires)
  *   Automation Logic — Section 8.2 (Path B)
  *   lib/court-assignment.js — displaySkill field, gender-adjustment fix
+ *   lib/cron-log.js, lib/test-guide.js — cron test log (Dec 26, 2026)
  */
 
 import { supabaseAdmin } from '@/lib/supabase-admin'
@@ -82,8 +105,9 @@ import { runProcedure2 } from '@/lib/court-assignment'
 import { formatDeadlineTime, getSkillLabel } from '@/lib/utils'
 import { getAdminEmail } from '@/lib/admin-settings'
 import { getSessionRosterCondition } from '@/lib/session-capacity'
+import { withCronLog } from '@/lib/cron-log'
 
-export async function GET(request) {
+async function handleDaily6pmCourtAssignment(request) {
   const startTime = Date.now()
   console.log('[daily-6pm-court-assignment] Cron fired at', new Date().toISOString())
 
@@ -435,6 +459,9 @@ if (isFull && !session.court_assignment_notified_at) {
     { status: 200, headers: { 'Content-Type': 'application/json' } }
   )
 }
+
+// Wrapped for the cron test log (Dec 26, 2026) -- see file header revision.
+export const GET = withCronLog('daily-6pm-court-assignment', handleDaily6pmCourtAssignment)
 
 // ---------------------------------------------------------------------------
 // Local helpers

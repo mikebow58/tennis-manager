@@ -43,6 +43,24 @@
  *   If Step 1 returns 0 rows: exit cleanly. All assignments already sent
  *   (organizer approved before 8pm).
  *
+ * REVISION (Dec 26, 2026 -- cron test log):
+ *   CHANGE: the handler is now wrapped with withCronLog() (lib/cron-log.js),
+ *   which records every authorized run in public.cron_run_log for the
+ *   /admin/test-log page. The body of the handler is UNCHANGED. Only the
+ *   function name and the export changed: `export async function GET` became
+ *   `async function handleDaily8pmBackstop` plus `export const GET =
+ *   withCronLog('daily-8pm-backstop', handleDaily8pmBackstop)`.
+ *   The wrapper never alters the response, never logs unauthorized calls,
+ *   and cannot make this cron fail if logging fails.
+ *   TESTING NOTES (found while writing the guide, NOT changed):
+ *   1. The auto-cancel in Step 2 is permanent. In dev, running this cron for
+ *      a session with tentative players really cancels them (reason
+ *      court_not_filled) and emails them.
+ *   2. Re-running is safe: once court_assignment_sent_at is set, a second
+ *      run finds nothing pending and exits.
+ *   3. This cron returns its result under `outcome` (singular). The early
+ *      exit when nothing is pending returns { sessionsProcessed: 0 } only.
+ *
  * REVISION (Oct 30, 2026 — split-location day sweep):
  *   WHAT IS AND ISN'T A "GUESS." The venue on the full-details and the
  *   details-only (court_number missing) branches comes from each player's
@@ -108,6 +126,7 @@
  *   Phase 3 Cross-Lifecycle — Group 5 (8pm backstop fires)
  *   Automation Logic — Section 8.2 (Path B backstop)
  *   Oct 30, 2026 state handoff — split-location day governing rule
+ *   lib/cron-log.js, lib/test-guide.js — cron test log (Dec 26, 2026)
  */
 
 import { supabaseAdmin } from '@/lib/supabase-admin'
@@ -119,8 +138,9 @@ import {
 } from '@/lib/email'
 import { getAdminEmail } from '@/lib/admin-settings'
 import { getVenueForEmail } from '@/lib/day-capacity'
+import { withCronLog } from '@/lib/cron-log'
 
-export async function GET(request) {
+async function handleDaily8pmBackstop(request) {
   const startTime = Date.now()
   console.log('[daily-8pm-backstop] Cron fired at', new Date().toISOString())
 
@@ -552,6 +572,9 @@ export async function GET(request) {
     { status: 200, headers: { 'Content-Type': 'application/json' } }
   )
 }
+
+// Wrapped for the cron test log (Dec 26, 2026) -- see file header revision.
+export const GET = withCronLog('daily-8pm-backstop', handleDaily8pmBackstop)
 
 // ---------------------------------------------------------------------------
 // Local helpers

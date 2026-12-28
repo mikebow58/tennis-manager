@@ -20,28 +20,48 @@
 //                                        First Call broadcasts by match type
 //   - first_call             (boolean) — flags player as amenable to fill-in asks
 //
-// IMPORTANT — exact stored value formats (must match lib/targeting.js exactly,
-// or the exclusion/matching logic will silently fail to work):
+// REVISION (Dec 27, 2026 — match type value format):
+//   SYMPTOM: First Call players were excluded from every First Call pool
+//   after being saved through this page, and a player edited here showed
+//   "doubles" in the database while the other 165+ players showed "Doubles".
+//   ROOT CAUSE: this page's header comment claimed match_type_preferences are
+//   stored lowercase and underscored ('doubles', 'mixed_doubles', 'singles',
+//   'singles_emergency') and "must match lib/targeting.js exactly". That was
+//   wrong. The values already stored for the player base — and specified in
+//   the Project Summary schema and in lib/targeting.js's own comment ("title-
+//   case with spaces") — are the display labels: 'Doubles', 'Mixed Doubles',
+//   'Singles', 'Singles (emergency only)'. Saving here therefore wrote a
+//   format the rest of the system does not use.
+//   FIX: MATCH_TYPE_OPTIONS values are now the title-case labels. On load,
+//   any legacy lowercase value is converted to its label
+//   (LEGACY_MATCH_TYPE_VALUES) so a stale lowercase entry cannot ride along
+//   hidden in the array on the next save. Existing lowercase rows in the
+//   database should also be normalised once with SQL (see the Dec 27 handoff).
+//   unavailable_days is unaffected: its full capitalised weekday names
+//   ('Monday' ... 'Saturday') were already correct.
+//
+// Stored value formats:
 //   unavailable_days values:       'Monday' | 'Tuesday' | 'Wednesday' | 'Thursday'
 //                                   | 'Friday' | 'Saturday'
 //     (full capitalised weekday name — matches the output of
 //      Date.prototype.toLocaleDateString(..., { weekday: 'long' }) used in
 //      lib/targeting.js's getDayOfWeekLabel(). No Sunday option since no
 //      Sunday sessions exist.)
-//   match_type_preferences values: 'doubles' | 'mixed_doubles' | 'singles'
-//                                   | 'singles_emergency'
-//     (lowercase, underscored — matches sessions.match_type exactly for the
-//      first three values. 'singles_emergency' is stored for informational/
-//      future use only — no session ever has match_type = 'singles_emergency',
-//      so a player with only this preference set is NOT excluded from regular
-//      doubles/mixed-doubles First Call broadcasts. This is intentional —
-//      confirmed with the organiser: a player willing to sub emergency singles
-//      is assumed fine being asked for doubles too.)
+//   match_type_preferences values: 'Doubles' | 'Mixed Doubles' | 'Singles'
+//                                   | 'Singles (emergency only)'
+//     (title-case display labels; lib/targeting.js maps a session's
+//      match_type — 'doubles' | 'mixed_doubles' | 'singles' — to these
+//      labels when checking compatibility. 'Singles (emergency only)' is
+//      informational: no session has an emergency-singles match type. This
+//      is intentional — confirmed with the organiser: a player willing to sub
+//      emergency singles is assumed fine being asked for doubles too.)
+//   An empty array means "no preference" and is treated as compatible with
+//   every match type.
 //
-// THIS REVISION (post-beta item #8 — "One-off signup email resend"): added a
-// "Resend signup link" action, organiser-facing only — this resends the
-// current week's signup link to THIS player, e.g. when they report not
-// having received the weekly email. Enabled state is driven by
+// THIS REVISION'S PRIOR ADDITION (post-beta item #8 — "One-off signup email
+// resend"): added a "Resend signup link" action, organiser-facing only — this
+// resends the current week's signup link to THIS player, e.g. when they report
+// not having received the weekly email. Enabled state is driven by
 // canResendSignup, returned by GET /api/players/[id] (true only when the
 // player is active AND a week is currently in 'sent' status). The button
 // shows a specific reason when disabled rather than just greying out
@@ -64,13 +84,30 @@ const UNAVAILABLE_DAY_OPTIONS = [
 ]
 
 // Match type preference checkboxes. `value` is the exact string stored in
-// match_type_preferences and compared against in lib/targeting.js.
+// match_type_preferences — the title-case label used by the rest of the
+// player data and by lib/targeting.js (see the Dec 27, 2026 revision above).
 const MATCH_TYPE_OPTIONS = [
-  { value: 'doubles', label: 'Doubles' },
-  { value: 'mixed_doubles', label: 'Mixed Doubles' },
-  { value: 'singles', label: 'Singles' },
-  { value: 'singles_emergency', label: 'Singles (emergency only)' },
+  { value: 'Doubles', label: 'Doubles' },
+  { value: 'Mixed Doubles', label: 'Mixed Doubles' },
+  { value: 'Singles', label: 'Singles' },
+  { value: 'Singles (emergency only)', label: 'Singles (emergency only)' },
 ]
+
+// Legacy lowercase values this page used to write (Dec 27, 2026 revision).
+// Converted to the stored labels when a player is loaded.
+const LEGACY_MATCH_TYPE_VALUES = {
+  doubles: 'Doubles',
+  mixed_doubles: 'Mixed Doubles',
+  singles: 'Singles',
+  singles_emergency: 'Singles (emergency only)',
+}
+
+// Converts any legacy lowercase entries to their labels and removes
+// duplicates, preserving order.
+function normalizeMatchTypePreferences(values) {
+  const converted = (values ?? []).map((v) => LEGACY_MATCH_TYPE_VALUES[v] ?? v)
+  return [...new Set(converted)]
+}
 
 export default function EditPlayerPage({ params: paramsPromise }) {
   const params = React.use(paramsPromise)
@@ -117,7 +154,8 @@ export default function EditPlayerPage({ params: paramsPromise }) {
         // Default to empty arrays rather than null — keeps the checkbox
         // logic below simple (no null-checks needed at render time).
         unavailable_days: data.unavailable_days ?? [],
-        match_type_preferences: data.match_type_preferences ?? [],
+        // Dec 27, 2026: legacy lowercase values are converted to labels.
+        match_type_preferences: normalizeMatchTypePreferences(data.match_type_preferences),
       })
       setCanResendSignup(data.canResendSignup ?? false)
       setLoading(false)

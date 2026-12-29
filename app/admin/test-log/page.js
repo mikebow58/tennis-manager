@@ -26,6 +26,10 @@
  *   fall back to their one-line description plus the HTTP status and timing.
  *   TGM_TEST_MODE is now compared case-insensitively ("True" works).
  *
+ * REVISION (Dec 27, 2026): every cron now has a guide, so the "Run next"
+ *   live expectations are collapsed (one line each, click to expand), and a
+ *   run with verdict "error" gets an explicit headline.
+ *
  * Auth: same pattern as the approve page -- createClient() from
  * supabase-server.js to require the organizer's session, then supabaseAdmin
  * for the queries.
@@ -130,12 +134,12 @@ export default async function TestLogPage() {
             <h2 className="text-sm font-semibold text-gray-900">Run next</h2>
 
             {liveExpectations.map((g) => (
-              <div key={g.name} className="text-sm">
-                <p className="text-gray-900">
+              <details key={g.name} className="text-sm">
+                <summary className="cursor-pointer text-gray-900">
                   If you run{' '}
                   <code className="bg-gray-100 px-1.5 py-0.5 rounded text-xs">cron {g.name}</code>{' '}
-                  right now:
-                </p>
+                  right now
+                </summary>
                 {g.error ? (
                   <p className="text-red-700 text-xs mt-1">Could not compute: {g.error}</p>
                 ) : (
@@ -143,7 +147,7 @@ export default async function TestLogPage() {
                     {g.summary.map((line, i) => <li key={i}>{line}</li>)}
                   </ul>
                 )}
-              </div>
+              </details>
             ))}
 
             <div>
@@ -215,6 +219,16 @@ export default async function TestLogPage() {
                 did: [
                   `Returned HTTP ${run.http_status ?? '?'} in ${run.elapsed_ms ?? '?'} ms. Its own result is in the raw response below.`,
                 ],
+              }
+            }
+
+            // An errored run (non-2xx response or a thrown error) has no
+            // verification, so say so plainly instead of the guide's generic
+            // "could not be summarized" line.
+            if (run.verdict === 'error') {
+              report = {
+                ...report,
+                headline: `The cron returned an error (HTTP ${run.http_status ?? '?'}). See the raw response and the Vercel logs.`,
               }
             }
 

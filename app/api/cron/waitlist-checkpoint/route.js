@@ -35,6 +35,18 @@
  * event-driven path. daily_5pm_escalation also calls the same sweep
  * function once, as a final backstop before the 6pm hard cutoff.
  *
+ * REVISION (Dec 27, 2026 -- cron test log):
+ *   CHANGE: the handler is now wrapped with withCronLog() (lib/cron-log.js),
+ *   which records every authorized run in public.cron_run_log for the
+ *   /admin/test-log page. The body of the handler is UNCHANGED. Only the
+ *   function name and the export changed: `export async function GET` became
+ *   `async function handleWaitlistCheckpoint` plus `export const GET =
+ *   withCronLog('waitlist-checkpoint', handleWaitlistCheckpoint)`.
+ *   The wrapper never alters the response, never logs unauthorized calls,
+ *   and cannot make this cron fail if logging fails.
+ *   NOTE: because this route is registered four times a day, expect up to
+ *   four rows a day in the log; most will be "nothing expired".
+ *
  * Tables read:  sub_requests, availability, sessions, admin_settings (all
  *   via checkAllExpiredWaitlists / broadcastToAllAvailable)
  * Tables written: sub_requests (status → 'closed' on expired rows;
@@ -44,11 +56,13 @@
  * References:
  *   lib/sub-requests.js — checkAllExpiredWaitlists, expireStaleWaitlistIfNeeded
  *   Automation Logic Section 12.4 — waitlist-first 2hr response window
+ *   lib/cron-log.js, lib/test-guide.js — cron test log (Dec 27, 2026)
  */
 
 import { checkAllExpiredWaitlists } from '@/lib/sub-requests'
+import { withCronLog } from '@/lib/cron-log'
 
-export async function GET(request) {
+async function handleWaitlistCheckpoint(request) {
   const startTime = Date.now()
   console.log('[waitlist-checkpoint] Cron fired at', new Date().toISOString())
 
@@ -74,3 +88,6 @@ export async function GET(request) {
     { status: 200, headers: { 'Content-Type': 'application/json' } }
   )
 }
+
+// Wrapped for the cron test log (Dec 27, 2026) -- see file header revision.
+export const GET = withCronLog('waitlist-checkpoint', handleWaitlistCheckpoint)

@@ -18,6 +18,25 @@
 //             current default start time from admin_settings.
 //   Step 4 — Notify the organizer that the new week is ready for approval.
 //
+// REVISION (Dec 27, 2026 — cron test log):
+//   CHANGE: the handler is now wrapped with withCronLog() (lib/cron-log.js),
+//   which records every authorized run in public.cron_run_log for the
+//   /admin/test-log page. The body of the handler is UNCHANGED. Only the
+//   function name and the export changed: `export async function GET` became
+//   `async function handleMondayWeekCreation` plus `export const GET =
+//   withCronLog('monday-week-creation', handleMondayWeekCreation)`.
+//   The wrapper never alters the response, never logs unauthorized calls,
+//   and cannot make this cron fail if logging fails.
+//   TESTING NOTE (found while writing the guide, NOT changed): Step 2 never
+//   checks whether a week already exists for the upcoming Monday. Step 1
+//   deletes only pending_approval weeks, so if a week for that Monday is
+//   already approved or sent, running this cron creates a SECOND week with
+//   the same week_start_date, and weekly-signup-send (which looks up one
+//   week by that date) then fails with a database error. On the real Monday
+//   schedule this cannot happen, because the upcoming Monday's week does not
+//   exist yet. It can happen on a manual re-run. The guide warns about it in
+//   the expectation before you run.
+//
 // REVISION (Nov 17, 2026 — signup send moved from Friday 9:30am to Wednesday
 // 6:00pm):
 //   This job's schedule is unchanged: the new week is still created Monday
@@ -51,11 +70,12 @@ import {
 } from '@/lib/email'
 import { getAdminEmail } from '@/lib/admin-settings'
 import { getUpcomingMondayStr, formatWeekRangeLabel } from '@/lib/week-dates'
+import { withCronLog } from '@/lib/cron-log'
 
 // Vercel calls cron routes with a GET request and validates the
 // CRON_SECRET header. This prevents the endpoint from being triggered
 // by anyone other than Vercel's scheduler.
-export async function GET(request) {
+async function handleMondayWeekCreation(request) {
   const cronStart = Date.now()
   console.log(`[monday-week-creation] START ${new Date().toISOString()}`)
 
@@ -275,6 +295,9 @@ export async function GET(request) {
     return new Response('Internal server error', { status: 500 })
   }
 }
+
+// Wrapped for the cron test log (Dec 27, 2026) -- see file header revision.
+export const GET = withCronLog('monday-week-creation', handleMondayWeekCreation)
 
 // ---------------------------------------------------------------------------
 // UTILITY FUNCTIONS

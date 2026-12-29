@@ -12,6 +12,26 @@
  * a Vercel cron. If the send time changes, vercel.json AND
  * lib/signup-schedule.js must both be updated to match.
  *
+ * REVISION (Dec 27, 2026 — cron test log):
+ *   CHANGE: the handler is now wrapped with withCronLog() (lib/cron-log.js),
+ *   which records every authorized run in public.cron_run_log for the
+ *   /admin/test-log page. The body of the handler is UNCHANGED. Only the
+ *   function name and the export changed: `export async function GET` became
+ *   `async function handleWeeklySignupSend` plus `export const GET =
+ *   withCronLog('weekly-signup-send', handleWeeklySignupSend)`.
+ *   The wrapper never alters the response, never logs unauthorized calls,
+ *   and cannot make this cron fail if logging fails.
+ *   TESTING NOTES (found while writing the guide, NOT changed):
+ *   1. The week lookup uses .maybeSingle(). If two weeks share the upcoming
+ *      Monday's week_start_date (which monday-week-creation can create on a
+ *      manual re-run), the lookup errors and this cron returns a 500 and
+ *      sends nothing. The guide warns about duplicates before you run.
+ *   2. The top-level `status` in this cron's response is its branch
+ *      ('sent', 'already_sent', 'skipped_pending_approval', 'no_week_found',
+ *      'no_active_players', 'unexpected_week_status'), not 'ok'.
+ *   3. A partial email failure still marks the week 'sent' (existing
+ *      behavior, see the Nov 17 note below).
+ *
  * REVISION (Nov 17, 2026 — signup send moved from Friday 9:30am to Wednesday
  * 6:00pm):
  *   WHY: so Monday and Tuesday sessions get the same signup window as every
@@ -74,8 +94,9 @@ import {
 } from '@/lib/email'
 import { getAdminEmail } from '@/lib/admin-settings'
 import { getUpcomingMondayStr } from '@/lib/week-dates'
+import { withCronLog } from '@/lib/cron-log'
 
-export async function GET(request) {
+async function handleWeeklySignupSend(request) {
   // Record entry time for execution duration logging.
   const startTime = Date.now()
   console.log('[weekly-signup-send] Cron fired at', new Date().toISOString())
@@ -309,3 +330,6 @@ export async function GET(request) {
     headers: { 'Content-Type': 'application/json' },
   })
 }
+
+// Wrapped for the cron test log (Dec 27, 2026) -- see file header revision.
+export const GET = withCronLog('weekly-signup-send', handleWeeklySignupSend)

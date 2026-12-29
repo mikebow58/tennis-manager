@@ -7,6 +7,16 @@
 // Tuesday on Nov 17, 2026. Delete app/api/cron/wednesday-approval-reminder/
 // when deploying this file.)
 //
+// REVISION (Dec 27, 2026 — cron test log):
+//   CHANGE: the handler is now wrapped with withCronLog() (lib/cron-log.js),
+//   which records every authorized run in public.cron_run_log for the
+//   /admin/test-log page. The body of the handler is UNCHANGED. Only the
+//   function name and the export changed: `export async function GET` became
+//   `async function handleApprovalReminder` plus `export const GET =
+//   withCronLog('approval-reminder', handleApprovalReminder)`.
+//   The wrapper never alters the response, never logs unauthorized calls,
+//   and cannot make this cron fail if logging fails.
+//
 // REVISION (Nov 17, 2026 — signup send moved from Friday 9:30am to Wednesday
 // 6:00pm): the organizer now has less time between week creation (Monday
 // 7:00am) and the signup send, so the standard reminder moves a day earlier
@@ -40,11 +50,12 @@ import { supabaseAdmin } from '@/lib/supabase-admin'
 import { sendApprovalReminderNotification } from '@/lib/email'
 import { getAdminEmail } from '@/lib/admin-settings'
 import { getUpcomingMondayStr, formatWeekRangeLabel } from '@/lib/week-dates'
+import { withCronLog } from '@/lib/cron-log'
 
 // Vercel calls cron routes with a GET request and validates the
 // CRON_SECRET header. This prevents the endpoint from being triggered
 // by anyone other than Vercel's scheduler.
-export async function GET(request) {
+async function handleApprovalReminder(request) {
   const cronStart = Date.now()
   console.log(`[approval-reminder] START ${new Date().toISOString()}`)
 
@@ -147,3 +158,6 @@ export async function GET(request) {
     return new Response('Internal server error', { status: 500 })
   }
 }
+
+// Wrapped for the cron test log (Dec 27, 2026) -- see file header revision.
+export const GET = withCronLog('approval-reminder', handleApprovalReminder)

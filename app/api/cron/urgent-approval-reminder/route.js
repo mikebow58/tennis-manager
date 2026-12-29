@@ -8,6 +8,16 @@
 // Wednesday on Nov 17, 2026. Delete app/api/cron/thursday-urgent-reminder/
 // when deploying this file.)
 //
+// REVISION (Dec 27, 2026 — cron test log):
+//   CHANGE: the handler is now wrapped with withCronLog() (lib/cron-log.js),
+//   which records every authorized run in public.cron_run_log for the
+//   /admin/test-log page. The body of the handler is UNCHANGED. Only the
+//   function name and the export changed: `export async function GET` became
+//   `async function handleUrgentApprovalReminder` plus `export const GET =
+//   withCronLog('urgent-approval-reminder', handleUrgentApprovalReminder)`.
+//   The wrapper never alters the response, never logs unauthorized calls,
+//   and cannot make this cron fail if logging fails.
+//
 // REVISION (Nov 17, 2026 — signup send moved from Friday 9:30am to Wednesday
 // 6:00pm): the urgent reminder now fires on the morning of the send, a day
 // earlier than before. 6:00am is kept because the organizer plays tennis
@@ -45,8 +55,9 @@ import { supabaseAdmin } from '@/lib/supabase-admin'
 import { sendUrgentApprovalReminderNotification } from '@/lib/email'
 import { getAdminEmail } from '@/lib/admin-settings'
 import { getUpcomingMondayStr, formatWeekRangeLabel } from '@/lib/week-dates'
+import { withCronLog } from '@/lib/cron-log'
 
-export async function GET(request) {
+async function handleUrgentApprovalReminder(request) {
   const cronStart = Date.now()
   console.log(`[urgent-approval-reminder] START ${new Date().toISOString()}`)
 
@@ -140,3 +151,6 @@ export async function GET(request) {
     return new Response('Internal server error', { status: 500 })
   }
 }
+
+// Wrapped for the cron test log (Dec 27, 2026) -- see file header revision.
+export const GET = withCronLog('urgent-approval-reminder', handleUrgentApprovalReminder)
